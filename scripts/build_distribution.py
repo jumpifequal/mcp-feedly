@@ -30,6 +30,7 @@ ROOT = c.ROOT
 DIST = ROOT / "distribution"
 BUILD_INFO = "bundle-build.json"
 LAUNCHER = "feedly_mcp_server.py"
+BUNDLE_ICON = "assets/logo.png"
 ROOT_FILES = (LAUNCHER, "README.md", "LICENSE", "CHANGELOG.md", "pyproject.toml", "requirements.txt")
 SCRIPT_FILES = ("_common.py", "set_feedly_token.py", "setup_wizard.py", "setup_claude.py",
                 "setup_codex.py", "install_dependencies.py")
@@ -49,7 +50,7 @@ def asset_path(version: str) -> Path:
 
 def payload() -> list[str]:
     return sorted([
-        *ROOT_FILES, *(f"scripts/{name}" for name in SCRIPT_FILES), "assets/logo.svg",
+        *ROOT_FILES, *(f"scripts/{name}" for name in SCRIPT_FILES), "assets/logo.svg", BUNDLE_ICON,
         *(p.relative_to(ROOT).as_posix() for p in (ROOT / "feedly_mcp").glob("*.py")),
     ])
 
@@ -62,6 +63,7 @@ def make_manifest(version: str, project: dict) -> dict:
         "version": version,
         "description": "Read, search and organize Feedly with automatic token renewal.",
         "author": {"name": "mcp-feedly contributors"},
+        "icon": BUNDLE_ICON,
         "license": "GPL-3.0-only",
         "server": {
             "type": "uv",
@@ -133,8 +135,12 @@ def checked_asset(path: Path, version: str, extracted: Path | None = None) -> st
             raise ValueError("Build metadata does not cover the expected files")
         for name in expected_files:
             data = archive.read(name)
-            text = data.decode("utf-8")
-            if leak.search(text) or any(secret in text for secret in secrets):
+            if name == BUNDLE_ICON:
+                if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+                    raise ValueError(f"Invalid MCPB icon: {name}")
+            elif leak.search(data.decode("utf-8")):
+                raise ValueError(f"Sensitive data check failed: {name}")
+            if any(secret.encode("utf-8") in data for secret in secrets):
                 raise ValueError(f"Sensitive data check failed: {name}")
             if name in expected_hashes and metadata["files"][name] != sha256(data):
                 raise ValueError(f"Bundle hash mismatch: {name}")
