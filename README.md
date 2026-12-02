@@ -2,7 +2,7 @@
   <img src="assets/logo.svg" alt="mcp-feedly" width="280">
 </p>
 
-<p align="center"><b>Version 1.2.0</b> &middot; Python &middot; MCP over stdio or bearer-protected HTTP</p>
+<p align="center"><b>Version 1.2.1</b> &middot; Python &middot; MCP over stdio or bearer-protected HTTP</p>
 
 An MCP (Model Context Protocol) server that gives Claude, Codex and any MCP client full access to your Feedly account: read and search articles, save and tag them, organize subscriptions and categories, and import/export OPML.
 
