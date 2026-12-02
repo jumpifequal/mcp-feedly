@@ -9,7 +9,7 @@ An MCP (Model Context Protocol) server that gives Claude, Codex and any MCP clie
 - **32 tools** (read, search, write, auth, status)
 - **Plain Python:** the whole server and every support script is `.py` - no compiled launchers, no bytecode shipped
 - **Self-renewing authentication:** when the Feedly access token expires, the server renews it from a refresh token, stores the new one in your user environment and logs the event
-- **Small distributable zip** (about 70 KB, pure Python, no bundled libraries) with a manifest, checksum and verification report; dependencies install with one command
+- **Single MCPB download** for compatible desktop clients, with isolated Python dependencies managed by uv
 - **Setup wizard** (GUI) and console setup scripts
 
 > Based on the original [feedly-mcp-server](https://github.com/c0ffee0wl/feedly-mcp-server) by c0ffee0wl (GPL-3.0), extended and restructured. Published at [github.com/jumpifequal/mcp-feedly](https://github.com/jumpifequal/mcp-feedly).
@@ -55,7 +55,7 @@ mcp-feedly/
 │   ├── set_feedly_token.py   #   save the Feedly tokens (interactive / --silent)
 │   ├── setup_claude.py       #   register in Claude Desktop
 │   ├── setup_codex.py        #   register in Codex
-│   └── build_distribution.py #   build the distributable zip in distribution/
+│   └── build_distribution.py #   build the MCPB in distribution/
 ├── assets/logo.svg
 ├── CHANGELOG.md  README.md
 ├── LICENSE
@@ -65,8 +65,8 @@ mcp-feedly/
 Rules of the layout:
 
 - **`.venv`** holds only local support things (the interpreter environment used to develop, test and build). The product does not depend on it: the setup scripts register the system Python.
-- **`distribution/`** holds the distributable zip: only this project's own Python files (about 70 KB). **No third-party library is bundled** - `requirements.txt` lists the four dependencies and is installed once on the target machine.
-- **There is no release folder and no `lib/` folder.** The build assembles the package in a temporary staging folder, verifies it, zips it and deletes the staging folder.
+- **`distribution/`** holds a single versioned MCPB. Its Python dependencies are resolved by uv from `pyproject.toml`.
+- The build stages and validates the package in temporary folders before replacing the output.
 - **Scripts are Python** and live in `scripts/`; run them with `python scripts/<name>.py`.
 - **The MCP is Python in the project root** (`feedly_mcp_server.py` + `feedly_mcp/`).
 
@@ -201,13 +201,13 @@ Every support script is Python in `scripts/` and runs with `python scripts/<name
 | `scripts/set_feedly_token.py` | Save the Feedly tokens as user environment variables |
 | `scripts/setup_claude.py` | Register / `--remove` the server in Claude Desktop |
 | `scripts/setup_codex.py` | Register / `--remove` the server in Codex |
-| `scripts/build_distribution.py` | Build the distributable zip in `distribution/` |
+| `scripts/build_distribution.py` | Build the MCPB in `distribution/` |
 
 ### 4.1 The GUI wizard
 
 Standard library + tkinter only. Five steps:
 
-1. **Checks** - Python, server files, and whether the dependencies are installed. Offers "Install dependencies now" (source layout: creates the local `.venv`; extracted zip: installs `requirements.txt` into the Python running the wizard).
+1. **Checks** - Python, server files, and whether the dependencies are installed. Offers "Install dependencies now" (source layout: creates the local `.venv`; extracted MCPB: installs `requirements.txt` into the Python running the wizard).
 2. **Feedly tokens** - visible fields (untick "Show tokens" to mask them), a button that opens the token page, optional **Validate** (read-only call; uses the refresh token if the access token expired). Blank keeps the stored value.
 3. **Where to install** - tick Claude Desktop and/or Codex; choose whether to save the tokens.
 4. **Review & apply** - shows the plan (including the token values you entered), then applies it with a step log that shows what was saved.
@@ -291,7 +291,7 @@ tool_timeout_sec = 120
 
 - `pythonw` is the windowless Python interpreter: MCP stdio works through it and no console window pops up. Use `python` instead if you ever need to see the server's console.
 - The Python that `command` points to must have the dependencies installed. Check with `python scripts/install_dependencies.py --check`, install into the system Python with `python scripts/install_dependencies.py --python C:\Python\python.exe` (or `C:\Python\python.exe -m pip install -r requirements.txt`).
-- `args` points at the launcher: the project root, or the folder you extracted the zip to.
+- `args` points at the launcher: the project root, or the extracted bundle.
 
 ### Any other stdio client
 
@@ -413,91 +413,42 @@ The version has a single source, `__version__` in `feedly_mcp/__init__.py`, and 
 
 | Where | How |
 |-------|-----|
-| Command line | `python feedly_mcp_server.py --version` prints `feedly-mcp 1.2.0` |
-| MCP handshake | the `serverInfo.version` the server sends on `initialize` (not the SDK's version) |
-| `feedly_status` tool | version, Python, platform, transport, uptime, tool counts, token flags, distribution summary |
-| `manifest.json` | inside every distribution zip |
-| File names | `distribution/feedly-mcp-1.2.0.zip` |
-| `CHANGELOG.md` | one `## [x.y.z]` section per version (a test checks it matches the code) |
-
-### manifest.json
-
-Generated by the build and shipped inside the zip; it records:
-
-| Field | Content |
-|-------|---------|
-| `name`, `display_name`, `version`, `description`, `license` | identity |
-| `built_at`, `target`, `python.minimum`, `python.built_with` | build time (UTC); `target` is `any` (pure Python); minimum Python and the Python the build ran on |
-| `entry` | launcher, command/args, transports (`stdio`, `http`), HTTP endpoint and auth |
-| `requirements` | the requirements file, the package specifiers and the install command |
-| `environment` | variables the server reads (required / optional) |
-| `tools` | count, read-only count, destructive count, sorted list of names (taken from a real `tools/list`) |
-| `scripts` | the support scripts shipped |
-| `files` | path, size and SHA-256 of every file in the package |
+| Command line | `python feedly_mcp_server.py --version` |
+| MCP handshake | The server reports the project's version in `serverInfo.version`. |
+| `feedly_status` | Server version, platform, transport, tool inventory, token flags and build summary. |
+| MCPB | `manifest.json` declares the extension identity, version and launcher. |
+| Build metadata | `bundle-build.json` records the build date and hashes inside the MCPB. |
+| File name | `distribution/feedly-mcp-<version>.mcpb` |
 
 ---
 
 ## 9. Distribution
 
+### Build and release
+
+With Python 3.11 or newer, [uv](https://docs.astral.sh/uv/) and the [official MCPB CLI](https://github.com/modelcontextprotocol/mcpb/blob/main/CLI.md) on your PATH, run:
+
 ```bash
 python scripts/build_distribution.py
 ```
 
-### 9.1 What is in the zip
+The build validates the manifest, verifies the archive against the staged source, and tests the extracted bundle in a fresh uv environment. After it passes, `distribution/` contains only the versioned `.mcpb`. The output is ignored by Git.
 
-```
-feedly-mcp-<version>/
-├── feedly_mcp_server.py    launcher
-├── feedly_mcp/             the MCP (Python source)
-├── requirements.txt        the dependencies to install (mcp, httpx, pydantic, uvicorn)
-├── scripts/                the six support scripts (all Python)
-├── manifest.json  README.md  CHANGELOG.md  LICENSE  assets/
-```
+To prepare a GitHub Release, commit the source changes explicitly, then run `publishme.bat --release --dry-run` to check the plan. `publishme.bat --release` verifies the matching MCPB and attaches it to the release at the exact source commit. An unstaged local change to `.gitignore` can stay in the working tree.
 
-It contains **no third-party libraries**, no tests, no `.venv`, no build tooling, no logs, no bytecode (`.pyc` / `__pycache__`), no local paths and no credentials.
+### Install as a desktop extension
 
-### 9.2 The `distribution/` folder
+Import the `.mcpb` into a desktop client that supports MCPB with the uv runtime, such as a compatible Claude Desktop release. The manifest starts the server over stdio. The first launch resolves the dependencies and normally requires internet access. On Windows, continue to manage the two Feedly tokens with `python scripts/set_feedly_token.py`. The extension reads the existing user environment and saves renewed tokens there.
 
-```
-distribution/
-├── feedly-mcp-1.2.0.zip          the distributable (about 70 KB)
-├── feedly-mcp-1.2.0.zip.sha256
-├── VERIFICATION.json             result of the build checks
-└── README.txt                    install notes for the recipient
+### Run the same bundle over HTTP
+
+Extract the MCPB as a ZIP-format archive to a stable directory. With `MCP_BEARER_TOKEN` set in the process environment, run this from the extracted directory:
+
+```bash
+uv run feedly_mcp_server.py --transport http
 ```
 
-The package is pure Python, so the same zip works with any Python 3.10 or newer on any machine; only the dependencies are installed on the target.
-
-### 9.3 What the build verifies (`VERIFICATION.json`)
-
-All checks must pass (the script fails otherwise); they run on the staged package, on the **extracted zip**, and in a **clean room**:
-
-| Check | Meaning |
-|-------|---------|
-| `starts_with_declared_dependencies` | the package starts (isolated `-I -B`, no credentials), completes the MCP handshake and lists its tools |
-| `handshake_version_matches_package` | the MCP handshake reports the package version |
-| `status_tool_matches_package_version` / `status_tool_reads_manifest` | `feedly_status` agrees with the package and finds the manifest |
-| `plain_python_no_bytecode` | no `.pyc` / `__pycache__` anywhere in the package |
-| `no_third_party_libraries_bundled` | no `lib`, `site-packages` or `*.dist-info` in the package |
-| `manifest_hashes_match_package` | every SHA-256 in the manifest matches the file |
-| `no_local_paths_identity_or_credentials` | no user paths/names or token-like strings in the shipped text files |
-| `no_dev_files_in_package` | no `.venv`, tests, build script, logs |
-| `requirements_match_pyproject` | `requirements.txt` equals the dependencies declared in `pyproject.toml` |
-| `zip_integrity`, `extracted_copy_starts`, `extracted_copy_matches_manifest` | the zip is sound and its extracted copy works and matches the manifest |
-| `fresh_environment_install_works`, `fresh_environment_lists_all_tools` | **clean room:** a brand-new virtual environment gets *only* `requirements.txt` installed, then runs the extracted package and exposes every tool - this proves the dependency list is sufficient (`--skip-clean-install` skips it for quick local builds) |
-
-### 9.4 Installing from the zip
-
-1. Extract the whole zip to a stable folder (the path is stored in the client configuration).
-2. Install Python 3.10 or newer if needed.
-3. Run `python scripts/setup_wizard.py`: step 1 installs the dependencies, then it saves the tokens and registers Claude Desktop / Codex. (Console equivalents: `python scripts/install_dependencies.py`, `python scripts/set_feedly_token.py`, `python scripts/setup_claude.py`, `python scripts/setup_codex.py`.)
-4. Fully quit and restart the client.
-
-Check the download with the `.sha256` file (`certutil -hashfile <zip> SHA256`). Dependencies are downloaded by pip, so the target machine needs internet access (or a pip mirror) once.
-
-### 9.5 On the development machine
-
-No installation step is needed: the setup scripts register the **system Python's `pythonw` plus the launcher in the project root**, so the clients run the source directly and code changes are live after a client restart. `.venv` is used only for tests and builds. The zip is for other machines.
+Connect to `http://127.0.0.1:8000/mcp` with that bearer token. See [HTTP transport](#6-http-transport-with-bearer-auth) for the bind options. For development, the setup scripts can still register the source checkout directly.
 
 ---
 
@@ -521,12 +472,11 @@ Command line: `python feedly_mcp_server.py [--version] [--transport stdio|http] 
 ## 11. Testing
 
 ```bash
-.venv\Scripts\python tests\test_offline.py     # 12 tests: client, renewal, persistence, tools, HTTP auth
-.venv\Scripts\python tests\test_scripts.py     # setup scripts, Codex/Claude entries, version, requirements, build helpers
-.venv\Scripts\python scripts\setup_wizard.py --selftest    # the wizard UI builds headlessly
+python scripts/build_distribution.py --verify-only
+python scripts/setup_wizard.py --selftest
 ```
 
-All tests are offline (mocked HTTP) and cannot change your real environment, log or client configs. Not covered by automated tests: live write operations (tag, save, subscribe, unsubscribe, delete, OPML import) - try those on disposable data first. The distribution build adds its own checks (section 9.3).
+The bundle checks cover stdio, HTTP bearer enforcement and authenticated MCP calls, a simulated Feedly `401`, rotation of both tokens and retry. On Windows they also check the real setter against a temporary registry key and read both saved values from a second process. The checks use synthetic tokens and contact Feedly only through a mock transport.
 
 ---
 

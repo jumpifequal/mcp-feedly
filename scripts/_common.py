@@ -5,7 +5,7 @@ Layout awareness
 The same scripts work in two layouts, detected automatically:
 
 * **source / dev**  - repository root with a local ``.venv`` (dev support only)
-* **packaged**      - an extracted distribution zip (it contains ``manifest.json``); the dependencies
+* **packaged**      - an extracted distribution bundle (it contains ``manifest.json``); the dependencies
   (``requirements.txt``) are installed into the Python that runs the server
 
 ``ROOT`` is the folder that contains ``feedly_mcp/`` and ``feedly_mcp_server.py``.
@@ -51,14 +51,16 @@ TOKEN_PAGE = "https://feedly.com/v3/auth/dev"
 
 
 def is_packaged() -> bool:
-    """True in an extracted distribution zip (it ships manifest.json; the source tree does not)."""
+    """True in an extracted distribution bundle, which ships manifest.json."""
     return (ROOT / "manifest.json").is_file()
 
 
 def build_info() -> dict:
-    """The release manifest (manifest.json), or {} in a source checkout."""
+    """Release build metadata, or {} in a source checkout."""
     try:
-        return json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
+        metadata = ROOT / "bundle-build.json"
+        path = metadata if metadata.is_file() else ROOT / "manifest.json"
+        return json.loads(path.read_text(encoding="utf-8"))
     except Exception:
         return {}
 

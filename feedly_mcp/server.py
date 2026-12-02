@@ -51,6 +51,7 @@ mcp._mcp_server.version = __version__
 _STARTED = time.time()
 _transport = "stdio"
 _MANIFEST_PATH = Path(__file__).resolve().parents[1] / "manifest.json"
+_BUILD_INFO_PATH = _MANIFEST_PATH.with_name("bundle-build.json")
 
 
 _client: FeedlyClient | None = None
@@ -1128,7 +1129,8 @@ async def feedly_status(params: SimpleResponseFormatInput) -> str:
             },
         }
         try:
-            m = json.loads(_MANIFEST_PATH.read_text(encoding="utf-8"))
+            path = _BUILD_INFO_PATH if _BUILD_INFO_PATH.is_file() else _MANIFEST_PATH
+            m = json.loads(path.read_text(encoding="utf-8"))
             info["distribution"] = {
                 "built": m.get("built_at"),
                 "target": m.get("target"),
